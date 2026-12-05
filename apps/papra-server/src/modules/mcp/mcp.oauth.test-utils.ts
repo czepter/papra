@@ -23,7 +23,12 @@ export async function setupOauthTest({
     ...config,
     mcp: { enabled: true, ...(config as { mcp?: object }).mcp },
   });
-  const { app } = createServer(createTestServerDependencies({ db, config: fullConfig }));
+  const { app } = createServer(
+    createTestServerDependencies({
+      db,
+      config: overrideConfig({ ...fullConfig, documentsStorage: { driver: 'in-memory' } }),
+    }),
+  );
   const urls = getMcpOauthUrls({ config: fullConfig });
   const clientOrigin = new URL(urls.consentPageUrl).origin;
 

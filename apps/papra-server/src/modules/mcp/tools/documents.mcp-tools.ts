@@ -1,9 +1,11 @@
 import type { JsonSchema } from '@valibot/to-json-schema';
+import type { McpToolDependencies } from '../mcp.tools.types';
 import { Buffer } from 'node:buffer';
 import { Readable } from 'node:stream';
 import * as v from 'valibot';
 import { createCustomPropertiesRepository } from '../../custom-properties/custom-properties.repository';
 import { DEFAULT_DOCUMENT_SEARCH_SORT } from '../../documents/document-search/document-search.constants';
+import { getServerBaseUrl } from '../../config/config.models';
 import { searchOrganizationDocuments } from '../../documents/document-search/document-search.usecase';
 import { createDocumentPreviewsRepository } from '../../document-previews/document-previews.repository';
 import { createDocumentSizeTooLargeError } from '../../documents/documents.errors';
@@ -39,8 +41,12 @@ import {
   MCP_SEARCH_MAX_PAGE_SIZE,
   MCP_UPLOAD_FILE_NAME_MAX_LENGTH,
   MCP_UPLOAD_MAX_ENCODED_SIZE,
+  MCP_UPLOAD_ROUTE_PATH,
+  MCP_UPLOAD_URL_TTL_SECONDS,
 } from '../mcp.constants';
+import { getUploadCredentialFromAuthInfo } from '../mcp.authentication';
 import { createMcpInvalidBase64Error } from '../mcp.errors';
+import { issueUploadToken } from '../mcp.uploads.token';
 import {
   ADDITIVE_ANNOTATIONS,
   defineMcpTool,
@@ -215,13 +221,75 @@ export const updateDocumentTool = defineMcpTool({
   },
 });
 
-export const uploadDocumentTool = defineMcpTool({
-  name: 'upload_document',
-  description: `Upload a new document from base64 encoded file content. The encoded content is limited to ${MCP_UPLOAD_MAX_ENCODED_SIZE / 1024 / 1024} MB and the file to the size limit of the organization plan. The text of the file is extracted in the background, so it may not be searchable right away.`,
+const uploadFileNameSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(MCP_UPLOAD_FILE_NAME_MAX_LENGTH),
+);
+const uploadMimeTypeSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(255));
+
+async function getOrganizationMaxFileSize({
+  organizationId,
+  deps,
+}: {
+  organizationId: string;
+  deps: McpToolDependencies;
+}) {
+  const { organizationPlan } = await getOrganizationPlan({
+    organizationId,
+    plansRepository: createPlansRepository({ config: deps.config }),
+    subscriptionsRepository: createSubscriptionsRepository({ db: deps.db }),
+    planEntitlementsRepository: createPlanEntitlementsRepository({ db: deps.db }),
+    planEntitlementDefinitionRegistry: deps.planEntitlementDefinitionRegistry,
+  });
+  const { maxFileSize } = organizationPlan.limits;
+
+  return {
+    maxFileSize: isDocumentSizeLimitEnabled({ maxUploadSize: maxFileSize })
+      ? maxFileSize
+      : undefined,
+  };
+}
+
+export const createDocumentUploadUrlTool = defineMcpTool({
+  name: 'create_document_upload_url',
+  description: `Get a signed URL to upload a new document by sending the file itself over HTTP, without base64. Use this for PDFs and other files whenever you can make HTTP requests (for example with curl). Then send the raw file bytes as the body of a PUT request to uploadUrl, with no authentication header: curl --fail-with-body -T <file> '<uploadUrl>'. The response holds the created document. The URL expires after ${MCP_UPLOAD_URL_TTL_SECONDS / 60} minutes and creates one document.`,
   input: v.strictObject({
     organizationId: organizationIdSchema,
-    fileName: v.pipe(v.string(), v.minLength(1), v.maxLength(MCP_UPLOAD_FILE_NAME_MAX_LENGTH)),
-    mimeType: v.pipe(v.string(), v.minLength(1), v.maxLength(255)),
+    fileName: uploadFileNameSchema,
+    mimeType: uploadMimeTypeSchema,
+  }),
+  permissions: ['documents:create'],
+  annotations: ADDITIVE_ANNOTATIONS,
+  handler: async ({ input: { organizationId, fileName, mimeType }, userId, authInfo, deps }) => {
+    const { maxFileSize } = await getOrganizationMaxFileSize({ organizationId, deps });
+    const { token, expiresAt } = await issueUploadToken({
+      userId,
+      organizationId,
+      fileName,
+      mimeType,
+      credential: getUploadCredentialFromAuthInfo({ authInfo }),
+      authSecret: deps.config.auth.secret,
+    });
+    // Built from the configured base URL only, never from the request Host header
+    const { serverBaseUrl } = getServerBaseUrl({ config: deps.config });
+
+    return {
+      uploadUrl: `${serverBaseUrl.replace(/\/+$/, '')}${MCP_UPLOAD_ROUTE_PATH}?token=${token}`,
+      method: 'PUT',
+      expiresAt: expiresAt.toString(),
+      maxFileSize: maxFileSize ?? null,
+    };
+  },
+});
+
+export const uploadDocumentTool = defineMcpTool({
+  name: 'upload_document',
+  description: `Upload a new document from base64 encoded file content. Only for clients that cannot make HTTP requests: otherwise use create_document_upload_url, in particular for PDFs. The encoded content is limited to ${MCP_UPLOAD_MAX_ENCODED_SIZE / 1024 / 1024} MB and the file to the size limit of the organization plan. The text of the file is extracted in the background, so it may not be searchable right away.`,
+  input: v.strictObject({
+    organizationId: organizationIdSchema,
+    fileName: uploadFileNameSchema,
+    mimeType: uploadMimeTypeSchema,
     contentBase64: v.pipe(v.string(), v.minLength(1), v.maxLength(MCP_UPLOAD_MAX_ENCODED_SIZE)),
   }),
   permissions: ['documents:create'],
@@ -231,19 +299,12 @@ export const uploadDocumentTool = defineMcpTool({
     userId,
     deps,
   }) => {
-    const { organizationPlan } = await getOrganizationPlan({
-      organizationId,
-      plansRepository: createPlansRepository({ config: deps.config }),
-      subscriptionsRepository: createSubscriptionsRepository({ db: deps.db }),
-      planEntitlementsRepository: createPlanEntitlementsRepository({ db: deps.db }),
-      planEntitlementDefinitionRegistry: deps.planEntitlementDefinitionRegistry,
-    });
-    const { maxFileSize } = organizationPlan.limits;
+    const { maxFileSize } = await getOrganizationMaxFileSize({ organizationId, deps });
 
     const { decodedSize } = decodeBase64({ contentBase64 });
 
     // Checked on the computed size so an oversized file is never decoded
-    if (isDocumentSizeLimitEnabled({ maxUploadSize: maxFileSize }) && decodedSize > maxFileSize) {
+    if (maxFileSize !== undefined && decodedSize > maxFileSize) {
       throw createDocumentSizeTooLargeError();
     }
 

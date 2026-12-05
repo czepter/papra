@@ -1,5 +1,6 @@
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import type { Database } from '../app/database/database.types';
+import type { UploadCredential } from './mcp.uploads.token';
 import { API_KEY_TOKEN_REGEX } from '../api-keys/api-keys.constants';
 import { createApiKeysRepository } from '../api-keys/api-keys.repository';
 import { getApiKey } from '../api-keys/api-keys.usecases';
@@ -34,6 +35,18 @@ export function getUserIdFromAuthInfo({ authInfo }: { authInfo: AuthInfo | undef
   const userId = authInfo?.extra?.userId;
 
   return { userId: typeof userId === 'string' ? userId : undefined };
+}
+
+export function getUploadCredentialFromAuthInfo({
+  authInfo,
+}: {
+  authInfo: AuthInfo;
+}): UploadCredential {
+  const apiKeyId = authInfo.extra?.apiKeyId;
+
+  return typeof apiKeyId === 'string'
+    ? { type: 'api-key', apiKeyId }
+    : { type: 'oauth', clientId: authInfo.clientId };
 }
 
 // Only Papra API keys are accepted, session cookies and other bearer tokens are not.

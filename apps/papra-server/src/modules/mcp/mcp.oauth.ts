@@ -95,6 +95,42 @@ export function getAuthServerMetadataHandler({ auth }: { auth: unknown }) {
   );
 }
 
+// Whether the user, the client and the user's consent still exist for something issued at `issuedAt` (seconds)
+export async function isOauthGrantActive({
+  db,
+  userId,
+  clientId,
+  issuedAt,
+}: {
+  db: Database;
+  userId: string;
+  clientId: string;
+  issuedAt: number;
+}) {
+  const [user] = await db
+    .select({ id: usersTable.id })
+    .from(usersTable)
+    .where(eq(usersTable.id, userId));
+
+  const [client] = await db
+    .select({ disabled: oauthClientsTable.disabled })
+    .from(oauthClientsTable)
+    .where(eq(oauthClientsTable.clientId, clientId));
+
+  const [consent] = await db
+    .select({ id: oauthConsentsTable.id, createdAt: oauthConsentsTable.createdAt })
+    .from(oauthConsentsTable)
+    .where(and(eq(oauthConsentsTable.clientId, clientId), eq(oauthConsentsTable.userId, userId)));
+
+  if (!user || !client || client.disabled || !consent?.createdAt) {
+    return false;
+  }
+
+  // Anything issued before the current consent belongs to an approval that was revoked since:
+  // approving the app again must not revive it. Both values have one second resolution.
+  return issuedAt >= Math.floor(consent.createdAt.getTime() / 1000);
+}
+
 // Verifies an OAuth access token presented to /mcp: signature (local JWKS, no HTTP call), expiry, issuer and
 // audience (exactly the /mcp URL), then that the user, the client and the user's consent still exist.
 export function buildVerifyOauthAccessToken({
@@ -138,34 +174,10 @@ export function buildVerifyOauthAccessToken({
         return { authInfo: undefined };
       }
 
-      const [user] = await db
-        .select({ id: usersTable.id })
-        .from(usersTable)
-        .where(eq(usersTable.id, userId));
-
-      const [client] = await db
-        .select({ disabled: oauthClientsTable.disabled })
-        .from(oauthClientsTable)
-        .where(eq(oauthClientsTable.clientId, clientId));
-
-      const [consent] = await db
-        .select({ id: oauthConsentsTable.id, createdAt: oauthConsentsTable.createdAt })
-        .from(oauthConsentsTable)
-        .where(
-          and(eq(oauthConsentsTable.clientId, clientId), eq(oauthConsentsTable.userId, userId)),
-        );
-
-      if (!user || !client || client.disabled || !consent) {
-        return { authInfo: undefined };
-      }
-
-      // A token issued before the current consent was given belongs to an approval that was revoked since:
-      // approving the app again must not revive it. Both values have one second resolution.
       const { iat } = payload;
       if (
         typeof iat !== 'number' ||
-        !consent.createdAt ||
-        iat < Math.floor(consent.createdAt.getTime() / 1000)
+        !(await isOauthGrantActive({ db, userId, clientId, issuedAt: iat }))
       ) {
         return { authInfo: undefined };
       }

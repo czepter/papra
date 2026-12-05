@@ -161,6 +161,57 @@ describe('mcp connected apps e2e', () => {
     expect((await callMcp({ t, token: newTokens.access_token })).status).to.eql(200);
   });
 
+  test('an upload url requested with an access token works until the app is revoked', async () => {
+    const t = await setupWithTwoUsers();
+    const organizationId = `org_${'a'.repeat(24)}`;
+    await t.seedDatabase({
+      organizations: [{ id: organizationId, name: 'Alice org' }],
+      organizationMembers: [{ id: 'om_alice', organizationId, userId: t.userId1, role: 'owner' }],
+    });
+    const { tokens, clientId } = await t.runFullFlow({
+      cookie: t.cookie1,
+      scope: 'documents:create offline_access',
+    });
+
+    async function requestUploadUrl() {
+      const response = await t.app.request('/mcp', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'accept': 'application/json, text/event-stream',
+          'authorization': `Bearer ${tokens.access_token}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: {
+            name: 'create_document_upload_url',
+            arguments: { organizationId, fileName: 'a.txt', mimeType: 'text/plain' },
+          },
+        }),
+      });
+      const data = (await response.text()).split('\n').find((line) => line.startsWith('data:'));
+      const { result } = JSON.parse(data!.slice('data:'.length)) as {
+        result: { content: { text: string }[] };
+      };
+      const { pathname, search } = new URL(
+        (JSON.parse(result.content[0]!.text) as { uploadUrl: string }).uploadUrl,
+      );
+
+      return `${pathname}${search}`;
+    }
+
+    const usedUrl = await requestUploadUrl();
+    const revokedUrl = await requestUploadUrl();
+
+    expect((await t.app.request(usedUrl, { method: 'PUT', body: 'first' })).status).to.eql(200);
+
+    await revokeConnectedApp({ t, cookie: t.cookie1, clientId });
+
+    expect((await t.app.request(revokedUrl, { method: 'PUT', body: 'second' })).status).to.eql(401);
+  });
+
   test('the list shows display fields only, for the signed-in user only', async () => {
     const t = await setupWithTwoUsers();
     const { response: registerResponse } = await t.registerClient({ client_name: 'Shared Client' });

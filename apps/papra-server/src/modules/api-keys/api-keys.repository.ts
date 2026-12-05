@@ -24,6 +24,7 @@ export function createApiKeysRepository({
       getUserApiKeys,
       deleteUserApiKey,
       getApiKeyByHash,
+      getUserApiKeyById,
     },
     { db, logger },
   );
@@ -187,6 +188,31 @@ async function getApiKeyByHash({
     .where(
       and(
         eq(apiKeysTable.keyHash, keyHash),
+        or(gt(apiKeysTable.expiresAt, now), isNull(apiKeysTable.expiresAt)),
+      ),
+    );
+
+  return { apiKey };
+}
+
+async function getUserApiKeyById({
+  apiKeyId,
+  userId,
+  db,
+  now = new Date(),
+}: {
+  apiKeyId: string;
+  userId: string;
+  db: Database;
+  now?: Date;
+}) {
+  const [apiKey] = await db
+    .select()
+    .from(apiKeysTable)
+    .where(
+      and(
+        eq(apiKeysTable.id, apiKeyId),
+        eq(apiKeysTable.userId, userId),
         or(gt(apiKeysTable.expiresAt, now), isNull(apiKeysTable.expiresAt)),
       ),
     );

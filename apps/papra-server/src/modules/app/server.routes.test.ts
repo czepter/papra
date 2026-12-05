@@ -44,6 +44,9 @@ describe('server routes', () => {
       // Authentication is handled by payload signature verification
       'POST /api/intake-emails/ingest',
 
+      // Authentication is the signed token of the URL, issued to MCP clients
+      'PUT /api/mcp/uploads',
+
       // Stripe stuff
       'POST /api/stripe/webhook',
 

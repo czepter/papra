@@ -68,12 +68,12 @@ export async function executeMcpTool({
   // 1. The user comes from the verified API key only, never from tool arguments
   const { userId } = getUserIdFromAuthInfo({ authInfo });
 
-  if (userId === undefined) {
+  if (authInfo === undefined || userId === undefined) {
     return toolError({ message: 'Unauthorized' });
   }
 
   // 2. Same rule as the REST routes: the key must hold every permission, checked before any database read
-  const scopes = authInfo?.scopes ?? [];
+  const { scopes } = authInfo;
   const missingPermissions = tool.permissions.filter((permission) => !scopes.includes(permission));
 
   if (missingPermissions.length > 0) {
@@ -102,7 +102,7 @@ export async function executeMcpTool({
     }
 
     // 5. Handler
-    const result = await tool.handler({ input, userId, deps });
+    const result = await tool.handler({ input, userId, authInfo, deps });
 
     return textResult({ text: typeof result === 'string' ? result : JSON.stringify(result) });
   } catch (error) {
