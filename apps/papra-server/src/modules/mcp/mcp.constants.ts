@@ -12,6 +12,11 @@ export const MCP_READ_CONTENT_MAX_LIMIT = 100_000;
 
 export const MCP_UPLOAD_FILE_NAME_MAX_LENGTH = 255;
 
+// Signed upload URLs: the file is sent as raw bytes to this path, the signed token is in the query string
+// (the request logger only records the path)
+export const MCP_UPLOAD_ROUTE_PATH = '/api/mcp/uploads';
+export const MCP_UPLOAD_URL_TTL_SECONDS = 10 * 60;
+
 // OAuth (MCP clients connecting without an API key)
 // Access tokens are stateless JWTs: revoking a refresh token cannot recall one already issued, so the lifetime is short
 export const MCP_OAUTH_ACCESS_TOKEN_TTL_SECONDS = 15 * 60;

@@ -10,6 +10,7 @@ import {
   updateCustomPropertyTool,
 } from './tools/custom-properties.mcp-tools';
 import {
+  createDocumentUploadUrlTool,
   getDocumentTool,
   readDocumentContentTool,
   searchDocumentsTool,
@@ -46,6 +47,7 @@ export const mcpTools: McpToolDefinition[] = [
   getDocumentTool,
   readDocumentContentTool,
   updateDocumentTool,
+  createDocumentUploadUrlTool,
   uploadDocumentTool,
   listTagsTool,
   createTagTool,

@@ -1,5 +1,6 @@
 import type { JsonSchema } from '@valibot/to-json-schema';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
+import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import type * as v from 'valibot';
 import type { ApiKeyPermissions } from '../api-keys/api-keys.types';
 import type { RouteDefinitionContext } from '../app/server.types';
@@ -15,7 +16,12 @@ export type McpToolDefinition = {
   annotations: ToolAnnotations;
   // Replaces the generated JSON Schema of top-level properties the converter cannot express
   jsonSchemaOverride?: Record<string, JsonSchema>;
-  handler: (args: { input: any; userId: string; deps: McpToolDependencies }) => Promise<unknown>;
+  handler: (args: {
+    input: any;
+    userId: string;
+    authInfo: AuthInfo;
+    deps: McpToolDependencies;
+  }) => Promise<unknown>;
 };
 
 // Keeps the input type of the handler tied to the input schema of the entry
@@ -29,6 +35,7 @@ export function defineMcpTool<const Schema extends v.GenericSchema>(tool: {
   handler: (args: {
     input: v.InferOutput<Schema>;
     userId: string;
+    authInfo: AuthInfo;
     deps: McpToolDependencies;
   }) => Promise<unknown>;
 }): McpToolDefinition {

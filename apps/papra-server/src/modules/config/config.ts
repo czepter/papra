@@ -19,6 +19,7 @@ import { emailsConfig } from '../emails/emails.config';
 import { ingestionFolderConfig } from '../ingestion-folders/ingestion-folders.config';
 import { intakeEmailsConfig } from '../intake-emails/intake-emails.config';
 import { mcpConfig } from '../mcp/mcp.config';
+import { MCP_UPLOAD_ROUTE_PATH } from '../mcp/mcp.constants';
 import { kvStoreConfig } from '../kv-store/kv-store.config';
 import { organizationsConfig } from '../organizations/organizations.config';
 import { organizationPlansConfig } from '../plans/plans.config';
@@ -153,6 +154,11 @@ export const configDefinition = {
         {
           method: 'POST',
           route: '/api/organizations/:organizationId/documents',
+          timeoutMs: 5 * IN_MS.MINUTE,
+        },
+        {
+          method: 'PUT',
+          route: MCP_UPLOAD_ROUTE_PATH,
           timeoutMs: 5 * IN_MS.MINUTE,
         },
       ],

@@ -6,6 +6,24 @@ export const createMcpInvalidBase64Error = createErrorFactory({
   statusCode: 400,
 });
 
+export const createMcpInvalidUploadUrlError = createErrorFactory({
+  message: 'The upload URL is invalid, expired or revoked. Request a new one.',
+  code: 'mcp.invalid_upload_url',
+  statusCode: 401,
+});
+
+export const createMcpUploadUrlAlreadyUsedError = createErrorFactory({
+  message: 'The upload URL has already been used. Request a new one.',
+  code: 'mcp.upload_url_already_used',
+  statusCode: 409,
+});
+
+export const createMcpMissingUploadBodyError = createErrorFactory({
+  message: 'The request body is empty, send the file content as the body.',
+  code: 'mcp.missing_upload_body',
+  statusCode: 400,
+});
+
 export const createMcpRequestBodyTooLargeError = createErrorFactory({
   message: 'The request body is too large.',
   code: 'mcp.request_body_too_large',
