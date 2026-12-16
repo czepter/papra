@@ -10,7 +10,7 @@ INTEGRATION_BRANCH="chore/integration"
 # A conflict in the migrations registry (both topics append) is resolved automatically by keeping both sides.
 TOPICS=(
   feat/document-previews
-  feat/mcp-tagging-rules # MCP stack: plan, skeleton, tools, OAuth, connected apps, tagging rules
+  feat/mcp-download-function # MCP stack: plan, skeleton, tools, OAuth, connected apps, tagging rules, reprocessing, signed upload and download URLs
   fix/ocr-page-orientation # Detect page orientation before OCR
   feat/document-view-grid-properties # Grid view and custom property values in document views (stacked on document-previews)
   feat/sidebar-pinned-tags # Pin tags to the sidebar per user, drag & drop order
