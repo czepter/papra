@@ -46,6 +46,7 @@ describe('server routes', () => {
 
       // Authentication is the signed token of the URL, issued to MCP clients
       'PUT /api/mcp/uploads',
+      'GET /api/mcp/downloads',
 
       // Stripe stuff
       'POST /api/stripe/webhook',

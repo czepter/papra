@@ -5,7 +5,6 @@ import { Readable } from 'node:stream';
 import * as v from 'valibot';
 import { createCustomPropertiesRepository } from '../../custom-properties/custom-properties.repository';
 import { DEFAULT_DOCUMENT_SEARCH_SORT } from '../../documents/document-search/document-search.constants';
-import { getServerBaseUrl } from '../../config/config.models';
 import { searchOrganizationDocuments } from '../../documents/document-search/document-search.usecase';
 import { createDocumentPreviewsRepository } from '../../document-previews/document-previews.repository';
 import { createDocumentSizeTooLargeError } from '../../documents/documents.errors';
@@ -39,13 +38,17 @@ import {
   MCP_READ_CONTENT_MAX_LIMIT,
   MCP_SEARCH_DEFAULT_PAGE_SIZE,
   MCP_SEARCH_MAX_PAGE_SIZE,
+  MCP_DOWNLOAD_ROUTE_PATH,
+  MCP_DOWNLOAD_URL_TTL_SECONDS,
   MCP_UPLOAD_FILE_NAME_MAX_LENGTH,
   MCP_UPLOAD_MAX_ENCODED_SIZE,
   MCP_UPLOAD_ROUTE_PATH,
   MCP_UPLOAD_URL_TTL_SECONDS,
 } from '../mcp.constants';
-import { getUploadCredentialFromAuthInfo } from '../mcp.authentication';
+import { getMcpCredentialFromAuthInfo } from '../mcp.credentials';
+import { issueDownloadToken } from '../mcp.downloads.token';
 import { createMcpInvalidBase64Error } from '../mcp.errors';
+import { buildSignedUrl } from '../mcp.signed-token';
 import { issueUploadToken } from '../mcp.uploads.token';
 import {
   ADDITIVE_ANNOTATIONS,
@@ -187,6 +190,42 @@ export const readDocumentContentTool = defineMcpTool({
   },
 });
 
+export const createDocumentDownloadUrlTool = defineMcpTool({
+  name: 'create_document_download_url',
+  description: `Get a signed URL to download the original file of a document (the PDF, image or other file that was uploaded), not its extracted text: use read_document_content for the text. Send a GET request to downloadUrl, with no authentication header: curl --fail -o <file> '<downloadUrl>'. Keep the quotes around the URL. The URL expires after ${MCP_DOWNLOAD_URL_TTL_SECONDS / 60} minutes and can be used several times until then. It can also be given to the user to open in a browser. fileName, mimeType and size describe the file.`,
+  input: v.strictObject(documentInput),
+  permissions: ['documents:read'],
+  annotations: READ_ONLY_ANNOTATIONS,
+  handler: async ({ input: { organizationId, documentId }, userId, authInfo, deps }) => {
+    const { document } = await getDocumentOrThrow({
+      documentId,
+      organizationId,
+      documentsRepository: createDocumentsRepository({ db: deps.db }),
+    });
+    const { token, expiresAt } = await issueDownloadToken({
+      userId,
+      organizationId,
+      documentId,
+      credential: getMcpCredentialFromAuthInfo({ authInfo }),
+      authSecret: deps.config.auth.secret,
+    });
+    const { signedUrl } = buildSignedUrl({
+      config: deps.config,
+      routePath: MCP_DOWNLOAD_ROUTE_PATH,
+      token,
+    });
+
+    return {
+      downloadUrl: signedUrl,
+      method: 'GET',
+      expiresAt: expiresAt.toString(),
+      fileName: document.name,
+      mimeType: document.mimeType,
+      size: document.originalSize,
+    };
+  },
+});
+
 export const updateDocumentTool = defineMcpTool({
   name: 'update_document',
   description:
@@ -268,14 +307,17 @@ export const createDocumentUploadUrlTool = defineMcpTool({
       organizationId,
       fileName,
       mimeType,
-      credential: getUploadCredentialFromAuthInfo({ authInfo }),
+      credential: getMcpCredentialFromAuthInfo({ authInfo }),
       authSecret: deps.config.auth.secret,
     });
-    // Built from the configured base URL only, never from the request Host header
-    const { serverBaseUrl } = getServerBaseUrl({ config: deps.config });
+    const { signedUrl } = buildSignedUrl({
+      config: deps.config,
+      routePath: MCP_UPLOAD_ROUTE_PATH,
+      token,
+    });
 
     return {
-      uploadUrl: `${serverBaseUrl.replace(/\/+$/, '')}${MCP_UPLOAD_ROUTE_PATH}?token=${token}`,
+      uploadUrl: signedUrl,
       method: 'PUT',
       expiresAt: expiresAt.toString(),
       maxFileSize: maxFileSize ?? null,

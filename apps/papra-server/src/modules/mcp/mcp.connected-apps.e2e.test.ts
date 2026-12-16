@@ -161,7 +161,7 @@ describe('mcp connected apps e2e', () => {
     expect((await callMcp({ t, token: newTokens.access_token })).status).to.eql(200);
   });
 
-  test('an upload url requested with an access token works until the app is revoked', async () => {
+  test('signed urls requested with an access token work until the app is revoked', async () => {
     const t = await setupWithTwoUsers();
     const organizationId = `org_${'a'.repeat(24)}`;
     await t.seedDatabase({
@@ -170,10 +170,19 @@ describe('mcp connected apps e2e', () => {
     });
     const { tokens, clientId } = await t.runFullFlow({
       cookie: t.cookie1,
-      scope: 'documents:create offline_access',
+      scope: 'documents:create documents:read offline_access',
     });
 
-    async function requestUploadUrl() {
+    // Calls a tool that returns a signed url and gives back its path and query, ready for app.request
+    async function requestSignedUrl({
+      name,
+      args,
+      field,
+    }: {
+      name: string;
+      args: Record<string, unknown>;
+      field: 'uploadUrl' | 'downloadUrl';
+    }) {
       const response = await t.app.request('/mcp', {
         method: 'POST',
         headers: {
@@ -185,10 +194,7 @@ describe('mcp connected apps e2e', () => {
           jsonrpc: '2.0',
           id: 1,
           method: 'tools/call',
-          params: {
-            name: 'create_document_upload_url',
-            arguments: { organizationId, fileName: 'a.txt', mimeType: 'text/plain' },
-          },
+          params: { name, arguments: args },
         }),
       });
       const data = (await response.text()).split('\n').find((line) => line.startsWith('data:'));
@@ -196,20 +202,43 @@ describe('mcp connected apps e2e', () => {
         result: { content: { text: string }[] };
       };
       const { pathname, search } = new URL(
-        (JSON.parse(result.content[0]!.text) as { uploadUrl: string }).uploadUrl,
+        (JSON.parse(result.content[0]!.text) as Record<string, string>)[field]!,
       );
 
       return `${pathname}${search}`;
     }
 
+    const requestUploadUrl = async () =>
+      requestSignedUrl({
+        name: 'create_document_upload_url',
+        args: { organizationId, fileName: 'a.txt', mimeType: 'text/plain' },
+        field: 'uploadUrl',
+      });
+    const requestDownloadUrl = async ({ documentId }: { documentId: string }) =>
+      requestSignedUrl({
+        name: 'create_document_download_url',
+        args: { organizationId, documentId },
+        field: 'downloadUrl',
+      });
+
     const usedUrl = await requestUploadUrl();
     const revokedUrl = await requestUploadUrl();
 
-    expect((await t.app.request(usedUrl, { method: 'PUT', body: 'first' })).status).to.eql(200);
+    const uploadResponse = await t.app.request(usedUrl, { method: 'PUT', body: 'first' });
+    expect(uploadResponse.status).to.eql(200);
+    const { document } = (await uploadResponse.json()) as { document: { id: string } };
+
+    const downloadUrl = await requestDownloadUrl({ documentId: document.id });
+    const revokedDownloadUrl = await requestDownloadUrl({ documentId: document.id });
+
+    const download = await t.app.request(downloadUrl);
+    expect(download.status).to.eql(200);
+    expect(await download.text()).to.eql('first');
 
     await revokeConnectedApp({ t, cookie: t.cookie1, clientId });
 
     expect((await t.app.request(revokedUrl, { method: 'PUT', body: 'second' })).status).to.eql(401);
+    expect((await t.app.request(revokedDownloadUrl)).status).to.eql(401);
   });
 
   test('the list shows display fields only, for the signed-in user only', async () => {

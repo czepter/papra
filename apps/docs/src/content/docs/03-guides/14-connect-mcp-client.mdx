@@ -6,7 +6,7 @@ slug: guides/connect-mcp-client
 
 import { Aside } from '@astrojs/starlight/components';
 
-Papra ships with a Model Context Protocol (MCP) server. An MCP client, such as an AI assistant, can connect to it to search your documents, read their text, manage tags, tagging rules and custom properties, and upload new documents on your behalf. This guide explains how to connect a client, which tools it gets, and what to know when you host Papra behind a reverse proxy.
+Papra ships with a Model Context Protocol (MCP) server. An MCP client, such as an AI assistant, can connect to it to search your documents, read their text, manage tags, tagging rules and custom properties, and upload or download files on your behalf. This guide explains how to connect a client, which tools it gets, and what to know when you host Papra behind a reverse proxy.
 
 ## Server URL
 
@@ -86,6 +86,7 @@ Each tool needs the permissions listed below, the same ones as the matching REST
 | `search_documents` | Searches and lists the documents of an organization. | `documents:read` |
 | `get_document` | Returns a document with its tags and custom properties. | `documents:read` |
 | `read_document_content` | Reads the extracted text of a document, in slices. | `documents:read` |
+| `create_document_download_url` | Returns a signed URL to download the original file of a document, see [Download files](#download-files). | `documents:read` |
 | `update_document` | Updates the name, text, date or notes of a document. | `documents:update` |
 | `create_document_upload_url` | Returns a signed URL to upload a file directly, see [Upload files](#upload-files). | `documents:create` |
 | `upload_document` | Uploads a document from base64 encoded content. | `documents:create` |
@@ -131,9 +132,22 @@ The response holds the created document. The size limit is the one of the organi
 
 Clients that cannot make HTTP requests use `upload_document`, which takes up to 10 MB of base64 encoded content.
 
+## Download files
+
+Clients that can make HTTP requests fetch the original file of a document, not its extracted text, the same way:
+
+1. The client calls `create_document_download_url` with the organization and the document.
+2. It sends a `GET` request to the returned URL, with no authentication header.
+
+```bash
+curl --fail -o invoice.pdf '<downloadUrl>'
+```
+
+The response also holds the file name, the media type and the size. The URL expires after 10 minutes and can be used several times until then, so it can also be opened in a browser. Revoking the app, deleting the API key that requested the URL, or permanently deleting the document disables it. A document in the trash can still be downloaded. Treat the URL like a password while it is valid.
+
 ## Behind a reverse proxy
 
-The upload URL is built from `APP_BASE_URL` (or `SERVER_BASE_URL`), so that address has to be reachable from the client. Allow request bodies as large as your upload limit on `/api/mcp/uploads`. The signed token is in the query string: keep query strings out of your proxy access logs if you can.
+The upload and download URLs are built from `APP_BASE_URL` (or `SERVER_BASE_URL`), so that address has to be reachable from the client. Allow request bodies as large as your upload limit on `/api/mcp/uploads`, and let `/api/mcp/downloads` stream responses of the size of your largest file. The signed token is in the query string: keep query strings out of your proxy access logs if you can.
 
 
 MCP clients can register themselves with your instance before the user signs in. To limit abuse, Papra allows a small number of registrations per hour for each client IP address, and a larger number for the whole instance.

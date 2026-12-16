@@ -19,6 +19,7 @@ import { registerWebhooksRoutes } from '../webhooks/webhooks.routes';
 import { registerAuthRoutes } from './auth/auth.routes';
 import { registerMcpRoutes } from '../mcp/mcp.routes';
 import { registerMcpOauthRoutes } from '../mcp/mcp.oauth.routes';
+import { registerMcpDownloadRoutes } from '../mcp/mcp.downloads.routes';
 import { registerMcpUploadRoutes } from '../mcp/mcp.uploads.routes';
 import { registerOrganizationSettingsRoutes } from '../organizations/organization-settings/organization-settings.routes';
 
@@ -52,5 +53,6 @@ export function registerRoutes(context: RouteDefinitionContext) {
   if (context.config.mcp.enabled) {
     registerMcpRoutes(context);
     registerMcpUploadRoutes(context);
+    registerMcpDownloadRoutes(context);
   }
 }

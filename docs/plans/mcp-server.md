@@ -197,7 +197,7 @@ Routes are in `apps/papra-server/src/modules/documents/documents.routes.ts` and 
 | `update_document`                 | Rename, edit content, date, notes.                      | `PATCH .../documents/:documentId`, `updateDocumentBodySchema`              | `documents:update`                           | idempotent  | 3     |
 | `upload_document`                 | Create a document from base64 content.                  | `POST .../documents`                                                       | `documents:create`                           | additive    | 3     |
 | `delete_document`                 | Move to trash. Deferred past slice 3.                   | `DELETE .../documents/:documentId`                                         | `documents:delete`                           | destructive | later |
-| `download_document_file`          | Original file. Deferred, see below.                     | `GET .../documents/:documentId/file`                                       | `documents:read`                             | read-only   | later |
+| `create_document_download_url`    | Signed URL for the original file, see below.            | `GET .../documents/:documentId/file`                                       | `documents:read`                             | read-only   | 3     |
 | `list_tags`                       | Tags of an organization.                                | `getOrganizationTagsContract`                                              | `tags:read`                                  | read-only   | 2     |
 | `create_tag`                      | Create a tag.                                           | `createOrganizationTagContract`                                            | `tags:create`                                | additive    | 3     |
 | `update_tag`                      | Rename or recolor a tag.                                | `updateOrganizationTagContract`                                            | `tags:update`                                | idempotent  | 3     |
@@ -224,7 +224,7 @@ The permission pairs for the custom-property value routes and the tag attach rou
 - `search_documents` maps to the `searchQuery`, `sortField`, `sortOrder`, `pageIndex` and `pageSize` query keys of the list route; `searchDocumentsQuerySchema` is in `apps/papra-server/src/modules/documents/documents.schemas.ts`. Page size is capped at 100 in the list route (`apps/papra-server/src/modules/documents/documents.routes.ts`); the tool keeps the cap and returns a smaller default so one call does not flood the model's context.
 - `read_document_content` returns the `content` column of `apps/papra-server/src/modules/documents/documents.table.ts` and takes `offset`/`limit` arguments so long documents can be read in pieces.
 - `upload_document`: MCP carries JSON, so file bytes travel as base64, about a third larger than the file. The REST limit is `DOCUMENT_STORAGE_MAX_UPLOAD_SIZE` (`apps/papra-server/src/modules/documents/document-storage.config.ts`, default 25 MB) and the plan-specific limit that the route resolves from the organization plan. The tool applies the same limits to the decoded size and adds a lower hard cap for the encoded payload (suggested starting value 10 MB, open question 8). Larger files are rejected with a clear error.
-- `download_document_file` is deferred. Returning a whole file as an embedded resource has the same size problem in the other direction, and extracted text from `read_document_content` covers most uses.
+- `create_document_download_url` replaces the deferred `download_document_file`. Returning a whole file as an embedded resource has the same size problem in the other direction, so the tool returns a short-lived signed `GET` URL (10 minutes, usable several times) served by `GET /api/mcp/downloads`, with the same streaming and headers as the file route plus no-store caching. The token is bound to the API key or OAuth grant that requested it and is checked again at download time, like the signed upload URL. Extracted text stays with `read_document_content`.
 - `delete_document` is deferred out of the first write slice; a model deleting documents is the highest-impact mistake in the catalogue, and the existing trash step makes it recoverable, so it can come later with a destructive annotation.
 
 **Custom properties.** Eight types are defined in `CUSTOM_PROPERTY_TYPES` (`apps/papra-server/src/modules/custom-properties/custom-properties.constants.ts`). The value a tool caller sends comes from each type's `inputSchema` in `apps/papra-server/src/modules/custom-properties/definitions/<type>/<type>.custom-property-definition.ts`:
@@ -262,7 +262,7 @@ A contract has `params`, `query` and a JSON `body` (see `apps/papra-server/src/m
 
 - Merge `params`, `query` and the `application/json` body properties into one object schema.
 - Key collisions: fail the build of the tool table at startup and in a unit test; rename in the contract if one appears. None is expected, since params are ids and bodies are fields.
-- Bodies that are not JSON (multipart upload, file download) have no automatic mapping. `upload_document` and `download_document_file` are hand-written tools with explicit schemas.
+- Bodies that are not JSON (multipart upload, file download) have no automatic mapping. `upload_document` and `create_document_download_url` are hand-written tools with explicit schemas.
 - Path parameters are ids matching `[a-zA-Z0-9_-]` (rule in `apps/papra-server/src/modules/api/README.md`), so no encoding concerns.
 
 ### Transforms
@@ -320,7 +320,7 @@ Migrations: the base branch has migrations up to `apps/papra-server/src/migratio
 5. Does the maintainer want this in core? `CONTRIBUTING.md` asks for an issue before feature PRs. The issue exists ([papra-hq/papra#400](https://github.com/papra-hq/papra/issues/400)) and the maintainer has suggested `@hono/mcp`; confirm scope, defaults and the dependency list there before slice 1.
 6. Rate limiting: should `/mcp` use the existing limiter in `apps/papra-server/src/modules/app/rate-limit/`, with its own limits per user or per client?
 7. Audit or activity logging of tool calls: record them in document activity (`apps/papra-server/src/modules/documents/document-activity/`), in the logs only, or not at all? Should changes made through MCP be marked with the client name?
-8. File size over MCP: the encoded-payload cap for `upload_document`, and whether file download is ever offered.
+8. File size over MCP: the encoded-payload cap for `upload_document`. File download is offered through a signed URL instead of the encoded payload.
 9. Which scopes does the first OAuth release offer? Excluding `*:delete` and `organizations:*` limits what a mistaken tool call can do.
 10. Should REST (`/api/*`) ever accept OAuth tokens, or stay API-key and session only?
 

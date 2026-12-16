@@ -12,6 +12,12 @@ export const createMcpInvalidUploadUrlError = createErrorFactory({
   statusCode: 401,
 });
 
+export const createMcpInvalidDownloadUrlError = createErrorFactory({
+  message: 'The download URL is invalid, expired or revoked. Request a new one.',
+  code: 'mcp.invalid_download_url',
+  statusCode: 401,
+});
+
 export const createMcpUploadUrlAlreadyUsedError = createErrorFactory({
   message: 'The upload URL has already been used. Request a new one.',
   code: 'mcp.upload_url_already_used',
