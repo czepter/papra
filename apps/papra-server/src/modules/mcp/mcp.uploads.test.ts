@@ -102,15 +102,17 @@ describe('mcp signed upload urls', () => {
   });
 
   test('a missing, tampered, expired or foreign-secret token is rejected', async () => {
-    const { requestUploadUrl, put, countDocuments, serverDependencies } = await setupUploadTest();
+    const { requestUploadUrl, put, countDocuments, serverDependencies, db } =
+      await setupUploadTest();
     const { uploadUrl } = await requestUploadUrl();
-    const count = await countDocuments();
+    // A real key, so only the expiry or the signature can cause the rejection
+    const [apiKey] = await db.select().from(apiKeysTable).where(eq(apiKeysTable.userId, ids.alice));
     const tokenArgs = {
       userId: ids.alice,
       organizationId: ids.orgA,
       fileName: 'scan.pdf',
       mimeType: 'application/pdf',
-      credential: { type: 'api-key' as const, apiKeyId: 'whatever' },
+      credential: { type: 'api-key' as const, apiKeyId: apiKey!.id },
     };
 
     const expired = await issueUploadToken({
@@ -122,6 +124,16 @@ describe('mcp signed upload urls', () => {
       ...tokenArgs,
       authSecret: `${overrideConfig().auth.secret}-other`,
     });
+
+    // Positive control: the same claims signed correctly and not expired are accepted
+    const valid = await issueUploadToken({
+      ...tokenArgs,
+      authSecret: serverDependencies.config.auth.secret,
+    });
+    expect((await put({ url: `${MCP_UPLOAD_ROUTE_PATH}?token=${valid.token}` })).status).to.eql(
+      200,
+    );
+    const count = await countDocuments();
 
     for (const url of [
       MCP_UPLOAD_ROUTE_PATH,

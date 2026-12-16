@@ -1,9 +1,6 @@
 import type { RouteDefinitionContext } from '../app/server.types';
-import type { Database } from '../app/database/database.types';
-import type { UploadCredential } from './mcp.uploads.token';
 import { Readable } from 'node:stream';
 import * as v from 'valibot';
-import { createApiKeysRepository } from '../api-keys/api-keys.repository';
 import { createDocumentSizeTooLargeError } from '../documents/documents.errors';
 import { formatDocumentForApi, isDocumentSizeLimitEnabled } from '../documents/documents.models';
 import { createDocumentCreationUsecase } from '../documents/documents.usecases';
@@ -15,36 +12,13 @@ import { getOrganizationPlan } from '../plans/plans.usecases';
 import { getContentLengthHeader } from '../shared/headers/headers.models';
 import { createSubscriptionsRepository } from '../subscriptions/subscriptions.repository';
 import { MCP_UPLOAD_ROUTE_PATH } from './mcp.constants';
+import { isMcpCredentialActive } from './mcp.credentials';
 import {
   createMcpInvalidUploadUrlError,
   createMcpMissingUploadBodyError,
   createMcpUploadUrlAlreadyUsedError,
 } from './mcp.errors';
-import { isOauthGrantActive } from './mcp.oauth';
 import { verifyUploadToken } from './mcp.uploads.token';
-
-async function isUploadCredentialActive({
-  credential,
-  userId,
-  issuedAt,
-  db,
-}: {
-  credential: UploadCredential;
-  userId: string;
-  issuedAt: number;
-  db: Database;
-}) {
-  if (credential.type === 'oauth') {
-    return isOauthGrantActive({ db, userId, clientId: credential.clientId, issuedAt });
-  }
-
-  const { apiKey } = await createApiKeysRepository({ db }).getUserApiKeyById({
-    apiKeyId: credential.apiKeyId,
-    userId,
-  });
-
-  return apiKey?.permissions.includes('documents:create') === true;
-}
 
 // The signed URL handed out by the create_document_upload_url tool. The signed token is the only
 // authentication: the file is sent as the raw request body, no header needed.
@@ -68,7 +42,15 @@ export function registerMcpUploadRoutes({ app, ...deps }: RouteDefinitionContext
     const { jti, userId, organizationId, fileName, mimeType, credential, iat, exp } = payload;
 
     // Checked again at upload time: access may have been revoked since the URL was issued
-    if (!(await isUploadCredentialActive({ credential, userId, issuedAt: iat, db }))) {
+    if (
+      !(await isMcpCredentialActive({
+        credential,
+        requiredPermission: 'documents:create',
+        userId,
+        issuedAt: iat,
+        db,
+      }))
+    ) {
       throw createMcpInvalidUploadUrlError();
     }
 

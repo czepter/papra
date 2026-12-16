@@ -18,6 +18,7 @@ const EXPECTED_PERMISSIONS: Record<string, ApiKeyPermissions[]> = {
   search_documents: ['documents:read'],
   get_document: ['documents:read'],
   read_document_content: ['documents:read'],
+  create_document_download_url: ['documents:read'],
   update_document: ['documents:update'],
   create_document_upload_url: ['documents:create'],
   upload_document: ['documents:create'],
@@ -52,6 +53,7 @@ const validArgs: Record<string, (organizationId: string) => Record<string, unkno
   search_documents: (organizationId) => ({ organizationId }),
   get_document: (organizationId) => ({ organizationId, documentId: ids.docA1 }),
   read_document_content: (organizationId) => ({ organizationId, documentId: ids.docA1 }),
+  create_document_download_url: (organizationId) => ({ organizationId, documentId: ids.docA1 }),
   update_document: (organizationId) => ({ organizationId, documentId: ids.docA1, name: 'Renamed' }),
   create_document_upload_url: (organizationId) => ({
     organizationId,
@@ -152,13 +154,13 @@ function describeEntries(schema: v.GenericSchema) {
 
 describe('mcp tools catalogue', () => {
   describe('catalogue', () => {
-    test('tools/list lists exactly the 30 tools of the catalogue', async () => {
+    test('tools/list lists exactly the 31 tools of the catalogue', async () => {
       const { listTools } = await setupMcpTest();
 
       const names = (await listTools()).map(({ name }) => name).sort();
 
       expect(names).to.eql(Object.keys(EXPECTED_PERMISSIONS).sort());
-      expect(names).to.have.length(30);
+      expect(names).to.have.length(31);
     });
 
     test('every tool requires exactly the permissions of its REST route', () => {
